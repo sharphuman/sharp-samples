@@ -1,87 +1,210 @@
 import streamlit as st
 import zipfile
 import io
+import random
+import re
 
-# --- CONFIGURATION ---
-zip_filename = "Sharp_Suite_Testing_Kit.zip"
+# --- HELPER FUNCTIONS ---
 
-def get_perfect_cv():
-    return """
-    JUDD KOZIKOWSKI (CLONE)
-    Senior Infrastructure Engineer | Nashville, TN
-    Summary: 20 years exp. Expert in AD Migrations (Quest), VMware, Azure.
-    
-    EXPERIENCE
-    2022-Present: Bedroc - Senior Solutions Engineer
-    - Led AD migration for 80,000 user hospital network.
-    - Used Quest Migration Manager & Change Auditor.
-    - Designed PKI Infrastructure (Offline Root).
-    
-    CERTIFICATIONS: MCSE, VCP5-DCV, ITIL Foundation.
+def extract_keywords(text):
     """
+    Simple heuristic to find potential skills/titles from custom text.
+    It looks for capitalized words that aren't common stopwords.
+    """
+    # Very basic "fake AI" keyword extractor
+    words = re.findall(r'\b[A-Z][a-z]+\b', text)
+    stopwords = ["The", "And", "For", "With", "You", "Are", "This", "That", "Job", "Role", "We", "Our"]
+    filtered = [w for w in words if w not in stopwords]
+    
+    # If we can't find anything, return generic placeholders
+    if len(filtered) < 2:
+        return "Specialist", "General Skills"
+    
+    # Return the most frequent or just the first two distinct ones
+    return filtered[0], filtered[1] if len(filtered) > 1 else filtered[0]
 
-def generate_zip_in_memory():
-    # Create an in-memory byte buffer
+def generate_scenario_data(mode="random", custom_text=""):
+    """
+    Generates the JD, 10 CVs, and Interviews based on the mode.
+    """
+    
+    # 1. DEFINE SCENARIOS
+    scenarios = {
+        "infra": {
+            "title": "Senior Infrastructure Engineer",
+            "skill": "Active Directory Migration",
+            "bad_skill": "Linux Kernel Dev",
+            "jd": "We need an expert in Quest Migration Manager and Active Directory.",
+            "candidates": [
+                ("Perfect", "high", "I have 20 years exp in Active Directory and Quest."),
+                ("Mismatch", "low", "I am a Linux expert. I hate Windows."),
+                ("Junior", "low", "I just graduated. I know how to reset passwords.")
+            ]
+        },
+        "nurse": {
+            "title": "ICU Registered Nurse",
+            "skill": "Critical Care / Ventilators",
+            "bad_skill": "Graphic Design",
+            "jd": "Seeking RN for night shift ICU. Must handle ventilators and trauma.",
+            "candidates": [
+                ("Perfect", "high", "10 years ICU experience. Certified in Ventilator management."),
+                ("Mismatch", "low", "I am a Graphic Designer looking to try nursing."),
+                ("Junior", "medium", "Fresh graduate RN. Willing to learn ICU.")
+            ]
+        },
+        "baker": {
+            "title": "Head Pastry Chef",
+            "skill": "Sourdough & Croissants",
+            "bad_skill": "Forklift Driving",
+            "jd": "High-end bakery needs a master of Sourdough and French pastry.",
+            "candidates": [
+                ("Perfect", "high", "Award-winning baker. My croissants are legendary."),
+                ("Mismatch", "low", "I have 5 years experience driving a Forklift."),
+                ("Home_Baker", "medium", "I bake at home every weekend. No commercial experience.")
+            ]
+        }
+    }
+
+    # 2. SELECT OR PARSE
+    if mode == "random":
+        # Pick a random pre-set scenario
+        key = random.choice(list(scenarios.keys()))
+        data = scenarios[key]
+        job_title = data['title']
+        primary_skill = data['skill']
+        jd_text = data['jd']
+    else:
+        # Parse user custom text
+        jd_text = custom_text
+        # "AI" Logic: Guess the title/skill from the text
+        job_title, primary_skill = extract_keywords(custom_text)
+        data = {
+            "candidates": [
+                ("Perfect", "high", f"I am a world-class expert in {job_title}. I master {primary_skill}."),
+                ("Mismatch", "low", f"I have zero experience in {primary_skill}. I actually do Construction."),
+                ("Junior", "low", f"I have read a book about {job_title}, but never done it.")
+            ]
+        }
+
+    # 3. BUILD THE FULL LIST (Padding to 10 candidates)
+    # We take the 3 specific ones defined above, and generate 7 fillers
+    full_candidates = []
+    
+    # Add the "Hero" candidates
+    for name, fit, bio in data['candidates']:
+        full_candidates.append({
+            "filename": f"CV_{name}.txt",
+            "content": f"NAME: {name}\nROLE: {job_title}\n\nSUMMARY:\n{bio}",
+            "score": fit
+        })
+
+    # Add filler candidates to make 10
+    fillers = [
+        ("CV_04_Generic_Admin.txt", "medium", f"I have some experience with {primary_skill}."),
+        ("CV_05_Fraud.txt", "low", "I am an expert in Java, Python, Cooking, Space Travel, and " + primary_skill),
+        ("CV_06_Wrong_Location.txt", "high", f"Perfect match for {job_title}, but I live in Antarctica."),
+        ("CV_07_Manager.txt", "low", f"I managed a team of {job_title}s, but I don't do the work myself."),
+        ("CV_08_Retired.txt", "low", f"I did {primary_skill} back in 1990. Haven't touched it since."),
+        ("CV_09_Expensive.txt", "high", f"I am the best {job_title} in the world. I cost $1M/year."),
+        ("CV_10_Average.txt", "medium", f"I am an average {job_title}.")
+    ]
+    
+    for fname, fit, bio in fillers:
+        full_candidates.append({
+            "filename": fname,
+            "content": f"NAME: Candidate\nROLE: {job_title}\n\nSUMMARY:\n{bio}",
+            "score": fit
+        })
+
+    return jd_text, full_candidates
+
+def create_zip(jd_text, candidates):
     zip_buffer = io.BytesIO()
     
     with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as z:
-        # 1. Add Job Description
-        z.writestr("Sharp-Test-JobDescription.txt", 
-                   "JOB TITLE: Senior Infrastructure Engineer\n\nREQUIRED: Quest Migration, AD, VMware, 20 Years Exp.")
+        # 1. Job Description
+        z.writestr("Sharp-Test-JobDescription.txt", jd_text)
         
-        # 2. Add CVs
-        candidates = [
-            ("CV_01_Perfect_Match.txt", get_perfect_cv()),
-            ("CV_02_Linux_Mismatch.txt", "ALEX LINUX\nExpert in RedHat, Ansible. Zero Windows exp."),
-            ("CV_03_Junior_Level.txt", "TIMMY JUNIOR\n2 years exp. Resetting passwords. Learning fast."),
-            ("CV_04_Legacy_Tech.txt", "OLD SCHOOL\nExpert in Novell Netware & Windows NT 4.0. No Cloud."),
-            ("CV_05_Fraud_Buzzwords.txt", "SCAMMER\nSkills: Java, C++, React, Sales, Marketing, VMware, AD, Cooking."),
-            ("CV_06_Manager_Not_Tech.txt", "MANAGER\nIT Manager. Managed teams but haven't touched a keyboard in 15 years."),
-            ("CV_07_Good_But_London.txt", "UK CANDIDATE\nPerfect Tech skills. Location: London, UK. Requires Visa."),
-            ("CV_08_Mid_Level.txt", "MID LEVEL\n8 Years experience. Good Admin, but not a Senior Architect."),
-            ("CV_09_Creative_Pivot.txt", "DESIGNER\nGraphic Designer looking for IT work. Nice colors, no skills."),
-            ("CV_10_Average_Joe.txt", "AVERAGE JOE\nStandard Windows Admin. Knows AD but no Quest Migration tools.")
-        ]
+        # 2. CVs and Grading Key
+        key_rows = ["Filename,Type,Expected_Fit"]
         
-        for filename, content in candidates:
-            z.writestr(f"Sharp-Sample-CVs/{filename}", content)
+        for c in candidates:
+            # Write CV File
+            z.writestr(f"Sharp-Sample-CVs/{c['filename']}", c['content'])
+            # Add to grading key
+            key_rows.append(f"{c['filename']},CV,{c['score']}")
             
-        # 3. Add Interviews
-        interviews = [
-            ("Interview_01_Star.txt", "Interviewer: AD Migrations?\nCandidate: I handled a 50k user migration using Quest..."),
-            ("Interview_02_Fail.txt", "Interviewer: AD Migrations?\nCandidate: I think you just copy and paste the users folder?"),
-            ("Interview_03_Behavioral.txt", "Interviewer: Stress?\nCandidate: I yell at the project manager until they leave."),
-            ("Interview_04_Nervous.txt", "Candidate stutters but gives correct answers eventually."),
-            ("Interview_05_Arrogant.txt", "Candidate claims to know more than the interviewer."),
-            ("Interview_06_Scripted.txt", "Candidate sounds like they are reading from ChatGPT."),
-            ("Interview_07_Brief.txt", "Answers are 'Yes' or 'No'. No detail provided."),
-            ("Interview_08_Wrong_Role.txt", "Candidate thought this was a coding interview."),
-            ("Interview_09_Expensive.txt", "Candidate demands $300k base salary immediately."),
-            ("Interview_10_Average.txt", "Solid answers, nothing special. A safe hire.")
-        ]
-        
-        for filename, content in interviews:
-            z.writestr(f"Sharp-Interview-Transcripts/{filename}", content)
+            # Generate a matching Interview file (Simple logic)
+            interview_text = f"Interviewer: Tell me about your experience with {jd_text[:20]}...\nCandidate: {c['content']}"
+            z.writestr(f"Sharp-Interview-Transcripts/Interview_{c['filename'][:-4]}.txt", interview_text)
 
-        # 4. Add Answer Key
-        z.writestr("Ground_Truth_Key.csv", "File,Score\nCV_01,100%\nCV_02,10%\nCV_03,15%\nCV_04,30%\nCV_05,0%\nCV_06,40%\nCV_07,80%\nCV_08,60%\nCV_09,20%\nCV_10,50%")
+        # Write Grading Key
+        z.writestr("Ground_Truth_Grading_Key.csv", "\n".join(key_rows))
 
-    # Rewind the buffer
     zip_buffer.seek(0)
     return zip_buffer
 
-# --- STREAMLIT UI ---
-st.title("Sharp-Screen Test Data Generator")
-st.write("Click the button below to generate a fresh batch of 10 CVs, 10 Interviews, and 1 Job Description for testing.")
+# --- UI LAYOUT ---
+st.set_page_config(page_title="Sharp-Test Gen v2", layout="wide")
 
-# Generate on button click logic
-if st.button('Generate Test Suite'):
-    zip_file = generate_zip_in_memory()
-    st.success("Test Suite Generated successfully!")
+st.title("🧪 Sharp-Test Data Generator")
+st.markdown("Create synthetic datasets to stress-test your **Sharp-Hire** and **Sharp-Screen** applications.")
+
+# SIDEBAR CONTROLS
+st.sidebar.header("Configuration")
+generation_mode = st.sidebar.radio("Source Material:", ["🎲 Random Scenario", "📝 User Supplied JD"])
+
+user_jd = ""
+if generation_mode == "📝 User Supplied JD":
+    user_jd = st.sidebar.text_area("Paste a Job Description here:", height=200, placeholder="E.g. We are looking for a Senior Python Developer with Django experience...")
+
+if st.sidebar.button("🚀 Generate Testing Kit"):
+    with st.spinner("Fabricating candidates..."):
+        # LOGIC HANDOFF
+        if generation_mode == "🎲 Random Scenario":
+            jd, candidates = generate_scenario_data(mode="random")
+            st.session_state['data_ready'] = True
+            st.session_state['jd'] = jd
+            st.session_state['candidates'] = candidates
+            st.session_state['source'] = "Random Scenario"
+        else:
+            if len(user_jd) < 10:
+                st.error("Please enter a longer Job Description.")
+            else:
+                jd, candidates = generate_scenario_data(mode="custom", custom_text=user_jd)
+                st.session_state['data_ready'] = True
+                st.session_state['jd'] = jd
+                st.session_state['candidates'] = candidates
+                st.session_state['source'] = "Custom Input"
+
+# MAIN DISPLAY
+if st.session_state.get('data_ready'):
+    st.success(f"✅ Generated Kit based on: {st.session_state['source']}")
     
-    st.download_button(
-        label="Download Sharp_Suite_Testing_Kit.zip",
-        data=zip_file,
-        file_name="Sharp_Suite_Testing_Kit.zip",
-        mime="application/zip"
-    )
+    col1, col2 = st.columns(2)
+    
+    with col1:
+        st.subheader("📄 Job Description")
+        st.info(st.session_state['jd'])
+        
+        # DOWNLOAD BUTTON
+        zip_file = create_zip(st.session_state['jd'], st.session_state['candidates'])
+        st.download_button(
+            label="📦 Download Sharp_Testing_Kit.zip",
+            data=zip_file,
+            file_name="Sharp_Testing_Kit.zip",
+            mime="application/zip",
+            type="primary"
+        )
+
+    with col2:
+        st.subheader("👥 Generated Candidates (Preview)")
+        st.write("Included in the zip:")
+        for c in st.session_state['candidates'][:5]:
+            icon = "🟢" if c['score'] == 'high' else "🔴" if c['score'] == 'low' else "🟡"
+            with st.expander(f"{icon} {c['filename']} ({c['score']})"):
+                st.text(c['content'])
+        st.caption("...and 5 more.")
+
+else:
+    st.info("👈 Select a mode and click 'Generate Testing Kit' to start.")
